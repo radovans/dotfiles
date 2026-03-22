@@ -108,6 +108,7 @@ cask "portkiller"
 # cask "quit-all"
 # local file sharing
 cask "localsend"
+cask "nordvpn"
 
 # ── Fonts ─────────────────────────────────────────────────────────────────────
 cask "font-lato"

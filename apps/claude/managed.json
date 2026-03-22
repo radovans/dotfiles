@@ -1,4 +1,5 @@
 {
+  "autoUpdaterChannel": "stable",
   "statusLine": {
     "type": "command",
     "command": "~/.claude/statusline.sh"

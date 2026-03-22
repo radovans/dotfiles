@@ -19,7 +19,7 @@ symlink "$DOTFILES/apps/idea/templates"     "$IDEA_CONFIG/templates"
 success "IntelliJ IDEA settings linked"
 
 # ── Plugins ───────────────────────────────────────────────────────────────────
-IDEA_BIN="$HOME/Applications/IntelliJ IDEA Ultimate.app/Contents/MacOS/idea"
+IDEA_BIN="$HOME/Applications/IntelliJ IDEA.app/Contents/MacOS/idea"
 
 if [ ! -x "$IDEA_BIN" ]; then
     warn "IntelliJ IDEA binary not found — skipping plugin installation"
