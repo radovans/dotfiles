@@ -1,0 +1,421 @@
+#!/usr/bin/env python3
+"""Generate an HTML report from Checkstyle and PMD XML output files."""
+
+import sys
+import os
+import argparse
+import xml.etree.ElementTree as ET
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import quote
+from collections import defaultdict
+
+# ── parsers ───────────────────────────────────────────────────────────────────
+
+def parse_checkstyle(xml_path):
+    violations = []
+    if not xml_path or not os.path.exists(xml_path):
+        return violations
+    try:
+        root = ET.parse(xml_path).getroot()
+        for file_elem in root.findall('file'):
+            filename = file_elem.get('name', '')
+            for err in file_elem.findall('error'):
+                source = err.get('source', '')
+                rule = source.split('.')[-1]
+                if rule.endswith('Check'):
+                    rule = rule[:-5]
+                violations.append({
+                    'tool': 'Checkstyle',
+                    'file': filename,
+                    'line': int(err.get('line', 0) or 0),
+                    'col':  int(err.get('column', 0) or 0),
+                    'severity': err.get('severity', 'error'),
+                    'message': err.get('message', ''),
+                    'rule': rule,
+                    'url': err.get('externalInfoUrl', ''),
+                })
+    except Exception as e:
+        print(f'Warning: failed to parse Checkstyle XML: {e}', file=sys.stderr)
+    return violations
+
+
+def parse_pmd(xml_path):
+    violations = []
+    if not xml_path or not os.path.exists(xml_path):
+        return violations
+    try:
+        root = ET.parse(xml_path).getroot()
+        ns = ''
+        if root.tag.startswith('{'):
+            ns = root.tag.split('}')[0] + '}'
+        for file_elem in root.findall(f'{ns}file'):
+            filename = file_elem.get('name', '')
+            for v in file_elem.findall(f'{ns}violation'):
+                priority = int(v.get('priority', 3))
+                severity = 'error' if priority <= 2 else 'warning'
+                violations.append({
+                    'tool': 'PMD',
+                    'file': filename,
+                    'line': int(v.get('beginline', 0) or 0),
+                    'col':  int(v.get('begincolumn', 0) or 0),
+                    'severity': severity,
+                    'message': (v.text or '').strip(),
+                    'rule': v.get('rule', ''),
+                    'url': v.get('externalInfoUrl', ''),
+                })
+    except Exception as e:
+        print(f'Warning: failed to parse PMD XML: {e}', file=sys.stderr)
+    return violations
+
+# ── html generation ───────────────────────────────────────────────────────────
+
+def idea_url(filepath, line):
+    return f'idea://open?file={quote(filepath, safe="/:@")}&line={max(line, 1)}'
+
+def esc(s):
+    return (s
+        .replace('&', '&amp;')
+        .replace('<', '&lt;')
+        .replace('>', '&gt;')
+        .replace('"', '&quot;'))
+
+def shorten_path(filepath, root):
+    try:
+        return str(Path(filepath).relative_to(root))
+    except ValueError:
+        return filepath
+
+def generate_html(violations, meta):
+    files_map = defaultdict(list)
+    for v in violations:
+        files_map[v['file']].append(v)
+
+    # Sort files by violation count desc
+    sorted_files = sorted(files_map.items(), key=lambda x: -len(x[1]))
+
+    cs_total  = sum(1 for v in violations if v['tool'] == 'Checkstyle')
+    pmd_total = sum(1 for v in violations if v['tool'] == 'PMD')
+    total     = len(violations)
+
+    now = datetime.now().strftime('%Y-%m-%d %H:%M')
+
+    # ── sidebar items
+    sidebar_items = []
+    for filepath, vs in sorted_files:
+        short = Path(filepath).name
+        count = len(vs)
+        anchor = f'file-{abs(hash(filepath))}'
+        sidebar_items.append(
+            f'<a href="#{anchor}" class="sidebar-file" data-count="{count}">'
+            f'<span class="sf-name">{esc(short)}</span>'
+            f'<span class="sf-badge">{count}</span>'
+            f'</a>'
+        )
+
+    # ── file sections
+    sections = []
+    for filepath, vs in sorted_files:
+        anchor    = f'file-{abs(hash(filepath))}'
+        short     = shorten_path(filepath, meta.get('root', '/'))
+        filename  = Path(filepath).name
+        vs_sorted = sorted(vs, key=lambda x: x['line'])
+
+        rows = []
+        for v in vs_sorted:
+            tool_cls = v['tool'].lower()
+            sev_cls  = v['severity']
+            link     = idea_url(filepath, v['line'])
+            rule_url = v.get('url', '')
+            rule_html = (
+                f'<a href="{esc(rule_url)}" class="rule-link" target="_blank">{esc(v["rule"])}</a>'
+                if rule_url else esc(v['rule'])
+            )
+            rows.append(f'''
+        <tr class="vrow {tool_cls} {sev_cls}" data-tool="{v["tool"]}">
+          <td class="col-line">
+            <a href="{esc(link)}" class="line-link" title="Open in IntelliJ IDEA">:{v["line"]}</a>
+          </td>
+          <td class="col-tool"><span class="badge {tool_cls}">{esc(v["tool"])}</span></td>
+          <td class="col-rule">{rule_html}</td>
+          <td class="col-msg">{esc(v["message"])}</td>
+        </tr>''')
+
+        sections.append(f'''
+    <section id="{anchor}" class="file-section">
+      <div class="file-header">
+        <div class="file-title">
+          <span class="file-name">{esc(filename)}</span>
+          <span class="file-path">{esc(short)}</span>
+        </div>
+        <div class="file-actions">
+          <span class="vcount">{len(vs)} violation{"s" if len(vs) != 1 else ""}</span>
+          <a href="{esc(idea_url(filepath, 1))}" class="open-btn" title="Open file in IntelliJ IDEA">Open ↗</a>
+        </div>
+      </div>
+      <table class="vtable">
+        <tbody>{"".join(rows)}
+        </tbody>
+      </table>
+    </section>''')
+
+    branch_label = esc(meta.get('branch', ''))
+
+    return f'''<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>java-lint report</title>
+<style>
+  *, *::before, *::after {{ box-sizing: border-box; margin: 0; padding: 0; }}
+
+  :root {{
+    --bg:        #0d1117;
+    --surface:   #161b22;
+    --border:    #30363d;
+    --text:      #c9d1d9;
+    --muted:     #8b949e;
+    --accent:    #58a6ff;
+    --red:       #f85149;
+    --yellow:    #d29922;
+    --green:     #3fb950;
+    --cs-color:  #79c0ff;
+    --pmd-color: #ffa657;
+    --sidebar-w: 260px;
+  }}
+
+  body {{
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 13px;
+    background: var(--bg);
+    color: var(--text);
+    display: grid;
+    grid-template-rows: auto 1fr;
+    grid-template-columns: var(--sidebar-w) 1fr;
+    grid-template-areas: "topbar topbar" "sidebar main";
+    min-height: 100vh;
+  }}
+
+  /* ── topbar ── */
+  .topbar {{
+    grid-area: topbar;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 20px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    flex-wrap: wrap;
+  }}
+  .topbar h1 {{ font-size: 16px; font-weight: 600; color: #fff; }}
+  .topbar .meta {{ color: var(--muted); font-size: 12px; }}
+  .topbar .meta strong {{ color: var(--text); }}
+  .topbar .spacer {{ flex: 1; }}
+  .summary {{ display: flex; gap: 8px; align-items: center; }}
+  .summary .pill {{
+    padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: 500;
+  }}
+  .pill.total   {{ background: #21262d; color: var(--text); border: 1px solid var(--border); }}
+  .pill.cs      {{ background: #0d2136; color: var(--cs-color);  border: 1px solid #1e4a73; }}
+  .pill.pmd     {{ background: #2a1a00; color: var(--pmd-color); border: 1px solid #7a4900; }}
+  .pill.clean   {{ background: #0d2a0e; color: var(--green);     border: 1px solid #1e5c20; }}
+
+  /* ── filters ── */
+  .filters {{ display: flex; gap: 6px; }}
+  .filter-btn {{
+    padding: 4px 12px; border-radius: 6px; border: 1px solid var(--border);
+    background: transparent; color: var(--muted); cursor: pointer; font-size: 12px;
+    transition: all .15s;
+  }}
+  .filter-btn:hover, .filter-btn.active {{
+    border-color: var(--accent); color: var(--accent); background: #0d2136;
+  }}
+
+  /* ── sidebar ── */
+  .sidebar {{
+    grid-area: sidebar;
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    padding: 12px 0;
+  }}
+  .sidebar-label {{
+    padding: 4px 16px 8px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--muted);
+    font-weight: 600;
+  }}
+  .sidebar-file {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 16px;
+    text-decoration: none;
+    color: var(--text);
+    font-size: 12px;
+    border-left: 3px solid transparent;
+    transition: all .1s;
+  }}
+  .sidebar-file:hover {{ background: var(--surface); border-left-color: var(--border); }}
+  .sidebar-file.active {{ border-left-color: var(--accent); color: var(--accent); }}
+  .sf-name {{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+  .sf-badge {{
+    flex-shrink: 0; margin-left: 6px; background: #21262d;
+    border-radius: 10px; padding: 1px 7px; font-size: 11px; color: var(--muted);
+  }}
+
+  /* ── main ── */
+  main {{ grid-area: main; overflow-y: auto; padding: 20px; }}
+
+  .file-section {{ margin-bottom: 24px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }}
+  .file-header {{
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border);
+  }}
+  .file-title {{ display: flex; align-items: baseline; gap: 10px; min-width: 0; }}
+  .file-name   {{ font-weight: 600; font-size: 13px; color: #fff; white-space: nowrap; }}
+  .file-path   {{ color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+  .file-actions {{ display: flex; align-items: center; gap: 12px; flex-shrink: 0; }}
+  .vcount      {{ color: var(--muted); font-size: 12px; }}
+  .open-btn    {{
+    padding: 3px 10px; border-radius: 5px; background: #21262d;
+    border: 1px solid var(--border); color: var(--accent);
+    text-decoration: none; font-size: 12px; white-space: nowrap;
+    transition: background .15s;
+  }}
+  .open-btn:hover {{ background: #0d2136; }}
+
+  /* ── table ── */
+  .vtable {{ width: 100%; border-collapse: collapse; }}
+  .vtable tbody tr {{ border-bottom: 1px solid var(--border); transition: background .1s; }}
+  .vtable tbody tr:last-child {{ border-bottom: none; }}
+  .vtable tbody tr:hover {{ background: #161b22; }}
+  .vtable td {{ padding: 7px 12px; vertical-align: top; }}
+
+  .col-line  {{ width: 56px; white-space: nowrap; }}
+  .col-tool  {{ width: 110px; }}
+  .col-rule  {{ width: 200px; }}
+  .col-msg   {{ color: var(--text); line-height: 1.5; }}
+
+  .line-link {{
+    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    color: var(--accent); text-decoration: none; font-size: 12px;
+  }}
+  .line-link:hover {{ text-decoration: underline; }}
+
+  .badge {{
+    display: inline-block; padding: 2px 8px; border-radius: 4px;
+    font-size: 11px; font-weight: 600;
+  }}
+  .badge.checkstyle {{ background: #0d2136; color: var(--cs-color);  }}
+  .badge.pmd        {{ background: #2a1a00; color: var(--pmd-color); }}
+
+  .rule-link {{ color: var(--muted); text-decoration: none; font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 11px; }}
+  .rule-link:hover {{ color: var(--accent); }}
+  td.col-rule {{ color: var(--muted); font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 11px; }}
+
+  .vrow.hidden {{ display: none; }}
+
+  /* ── empty state ── */
+  .empty {{ padding: 60px 20px; text-align: center; color: var(--muted); }}
+  .empty .icon {{ font-size: 48px; margin-bottom: 12px; }}
+  .empty h2 {{ font-size: 18px; color: var(--green); margin-bottom: 6px; }}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <h1>java-lint</h1>
+  <div class="meta">
+    {'<strong>' + branch_label + '</strong> · ' if branch_label else ''}
+    {esc(now)}
+  </div>
+  <div class="summary">
+    {'<span class="pill clean">✓ No violations</span>' if total == 0 else f'<span class="pill total">{total} total</span>'}
+    {f'<span class="pill cs">{cs_total} Checkstyle</span>' if cs_total else ''}
+    {f'<span class="pill pmd">{pmd_total} PMD</span>' if pmd_total else ''}
+  </div>
+  <div class="spacer"></div>
+  <div class="filters">
+    <button class="filter-btn active" onclick="setFilter(this, null)">All</button>
+    {'<button class="filter-btn" onclick="setFilter(this, \'Checkstyle\')">Checkstyle</button>' if cs_total else ''}
+    {'<button class="filter-btn" onclick="setFilter(this, \'PMD\')">PMD</button>' if pmd_total else ''}
+  </div>
+</div>
+
+<nav class="sidebar">
+  <div class="sidebar-label">Files ({len(sorted_files)})</div>
+  {"".join(sidebar_items)}
+</nav>
+
+<main>
+  {"".join(sections) if sections else '<div class="empty"><div class="icon">✅</div><h2>All checks passed</h2><p>No violations found in changed files.</p></div>'}
+</main>
+
+<script>
+  function setFilter(btn, tool) {{
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('.vrow').forEach(row => {{
+      row.classList.toggle('hidden', tool !== null && row.dataset.tool !== tool);
+    }});
+    // Hide sections with no visible rows
+    document.querySelectorAll('.file-section').forEach(section => {{
+      const visible = section.querySelectorAll('.vrow:not(.hidden)').length;
+      section.style.display = visible ? '' : 'none';
+    }});
+  }}
+
+  // Sidebar active highlight on scroll
+  const sections = document.querySelectorAll('.file-section');
+  const observer = new IntersectionObserver(entries => {{
+    entries.forEach(e => {{
+      const link = document.querySelector(`.sidebar-file[href="#${{e.target.id}}"]`);
+      if (link) link.classList.toggle('active', e.isIntersecting);
+    }});
+  }}, {{ threshold: 0.1 }});
+  sections.forEach(s => observer.observe(s));
+</script>
+</body>
+</html>'''
+
+# ── main ──────────────────────────────────────────────────────────────────────
+
+def main():
+    parser = argparse.ArgumentParser(description='Generate java-lint HTML report')
+    parser.add_argument('--checkstyle', help='Path to Checkstyle XML output')
+    parser.add_argument('--pmd',        help='Path to PMD XML output')
+    parser.add_argument('--output',     required=True, help='Output HTML file path')
+    parser.add_argument('--branch',     default='', help='Branch description for report header')
+    parser.add_argument('--root',       default='/', help='Repo root for relative paths')
+    args = parser.parse_args()
+
+    violations = []
+    violations += parse_checkstyle(args.checkstyle)
+    violations += parse_pmd(args.pmd)
+
+    # Sort: by file, then by line
+    violations.sort(key=lambda v: (v['file'], v['line']))
+
+    html = generate_html(violations, {
+        'branch': args.branch,
+        'root':   args.root,
+    })
+
+    with open(args.output, 'w', encoding='utf-8') as f:
+        f.write(html)
+
+    cs_count  = sum(1 for v in violations if v['tool'] == 'Checkstyle')
+    pmd_count = sum(1 for v in violations if v['tool'] == 'PMD')
+    print(f'Report: {args.output}  ({cs_count} Checkstyle, {pmd_count} PMD)')
+
+    # Return non-zero if there are violations so caller can detect failure
+    sys.exit(1 if violations else 0)
+
+if __name__ == '__main__':
+    main()

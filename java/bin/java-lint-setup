@@ -72,9 +72,10 @@ symlink "$DOTFILES/java/config" "$CONFIG_DIR"
 # ── java-lint on PATH ─────────────────────────────────────────────────────────
 LOCAL_BIN="$HOME/.local/bin"
 mkdir -p "$LOCAL_BIN"
-symlink "$DOTFILES/java/bin/java-lint"       "$LOCAL_BIN/java-lint"
-symlink "$DOTFILES/java/bin/java-lint-setup" "$LOCAL_BIN/java-lint-setup"
-chmod +x "$DOTFILES/java/bin/java-lint" "$DOTFILES/java/bin/java-lint-setup"
+symlink "$DOTFILES/java/bin/java-lint"        "$LOCAL_BIN/java-lint"
+symlink "$DOTFILES/java/bin/java-lint-setup"  "$LOCAL_BIN/java-lint-setup"
+symlink "$DOTFILES/java/bin/java-lint-report" "$LOCAL_BIN/java-lint-report"
+chmod +x "$DOTFILES/java/bin/java-lint" "$DOTFILES/java/bin/java-lint-setup" "$DOTFILES/java/bin/java-lint-report"
 
 # ── global git hook ───────────────────────────────────────────────────────────
 symlink "$DOTFILES/java/hooks/pre-push" "$HOOKS_DIR/pre-push"

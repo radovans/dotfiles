@@ -78,6 +78,7 @@ cask "mockoon"
 # ── JDKs ──────────────────────────────────────────────────────────────────────
 # latest LTS
 cask "temurin"
+cask "temurin@25"
 cask "temurin@21"
 cask "temurin@17"
 
