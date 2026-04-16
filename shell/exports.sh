@@ -6,6 +6,9 @@ fi
 # ── Homebrew ──────────────────────────────────────────────────────────────────
 export PATH="/opt/homebrew/bin:$PATH"
 
+# ── Local bin ─────────────────────────────────────────────────────────────────
+export PATH="$HOME/.local/bin:$PATH"
+
 # ── Java ──────────────────────────────────────────────────────────────────────
 # To list available versions: /usr/libexec/java_home -V
 # Change JAVA_VERSION in config.sh to switch versions

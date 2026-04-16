@@ -20,6 +20,7 @@ STEPS=(
     "Claude settings:claude.sh"
     "Cursor:cursor.sh"
     "IntelliJ IDEA:idea.sh"
+    "Java lint tools:java.sh"
     "macOS defaults:macos.sh"
     "Node:node.sh"
     "Directory structure:dirs.sh"

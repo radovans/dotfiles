@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# java-lint-setup — download tools and wire up the global git hook
+set -euo pipefail
+
+DOTFILES="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$DOTFILES/scripts/lib.sh"
+
+TOOLS_DIR="$HOME/.local/share/java-tools"
+CONFIG_DIR="$HOME/.config/java-lint"
+HOOKS_DIR="$HOME/.config/git/hooks"
+
+CHECKSTYLE_VERSION="${CHECKSTYLE_VERSION:-10.21.4}"
+CHECKSTYLE_JAR="$TOOLS_DIR/checkstyle.jar"
+CHECKSTYLE_URL="https://github.com/checkstyle/checkstyle/releases/download/checkstyle-${CHECKSTYLE_VERSION}/checkstyle-${CHECKSTYLE_VERSION}-all.jar"
+
+PMD_VERSION="${PMD_VERSION:-7.10.0}"
+PMD_DIR="$TOOLS_DIR/pmd"
+PMD_URL="https://github.com/pmd/pmd/releases/download/pmd_releases%2F${PMD_VERSION}/pmd-dist-${PMD_VERSION}-bin.zip"
+
+SPOTBUGS_VERSION="${SPOTBUGS_VERSION:-4.9.3}"
+SPOTBUGS_DIR="$TOOLS_DIR/spotbugs"
+SPOTBUGS_URL="https://github.com/spotbugs/spotbugs/releases/download/${SPOTBUGS_VERSION}/spotbugs-${SPOTBUGS_VERSION}.tgz"
+
+mkdir -p "$TOOLS_DIR" "$CONFIG_DIR" "$HOOKS_DIR"
+
+# ── checkstyle ────────────────────────────────────────────────────────────────
+if [[ ! -f "$CHECKSTYLE_JAR" ]]; then
+  info "Downloading Checkstyle $CHECKSTYLE_VERSION..."
+  curl -fsSL "$CHECKSTYLE_URL" -o "$CHECKSTYLE_JAR"
+  success "Checkstyle installed at $CHECKSTYLE_JAR"
+else
+  success "Checkstyle already installed"
+fi
+
+# ── pmd ───────────────────────────────────────────────────────────────────────
+if command -v pmd &>/dev/null; then
+  success "PMD already available via PATH ($(command -v pmd))"
+elif [[ -x "$PMD_DIR/bin/pmd" ]]; then
+  success "PMD already installed at $PMD_DIR"
+else
+  if command -v brew &>/dev/null; then
+    info "Installing PMD via Homebrew..."
+    brew install pmd
+    success "PMD installed"
+  else
+    info "Downloading PMD $PMD_VERSION..."
+    tmp=$(mktemp -d)
+    curl -fsSL "$PMD_URL" -o "$tmp/pmd.zip"
+    unzip -q "$tmp/pmd.zip" -d "$tmp"
+    mv "$tmp/pmd-bin-${PMD_VERSION}" "$PMD_DIR"
+    rm -rf "$tmp"
+    success "PMD installed at $PMD_DIR"
+  fi
+fi
+
+# ── spotbugs (optional) ───────────────────────────────────────────────────────
+if [[ ! -x "$SPOTBUGS_DIR/bin/spotbugs" ]]; then
+  info "Downloading SpotBugs $SPOTBUGS_VERSION... (analyzes bytecode, build project first)"
+  tmp=$(mktemp -d)
+  curl -fsSL "$SPOTBUGS_URL" -o "$tmp/spotbugs.tgz"
+  tar -xzf "$tmp/spotbugs.tgz" -C "$tmp"
+  mv "$tmp/spotbugs-${SPOTBUGS_VERSION}" "$SPOTBUGS_DIR"
+  rm -rf "$tmp"
+  success "SpotBugs installed at $SPOTBUGS_DIR"
+else
+  success "SpotBugs already installed"
+fi
+
+# ── config placeholders ───────────────────────────────────────────────────────
+if [[ ! -f "$CONFIG_DIR/checkstyle.xml" ]]; then
+  cat > "$CONFIG_DIR/checkstyle.xml" <<'XML'
+<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC
+  "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+  "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<!-- Drop your company's checkstyle config here -->
+<module name="Checker">
+</module>
+XML
+  warn "Created placeholder $CONFIG_DIR/checkstyle.xml — replace with your config"
+fi
+
+if [[ ! -f "$CONFIG_DIR/pmd-ruleset.xml" ]]; then
+  cat > "$CONFIG_DIR/pmd-ruleset.xml" <<'XML'
+<?xml version="1.0"?>
+<ruleset name="Custom Rules"
+  xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0
+                      https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+  <description>Drop your company's PMD ruleset here</description>
+  <!-- Example: <rule ref="category/java/bestpractices.xml"/> -->
+</ruleset>
+XML
+  warn "Created placeholder $CONFIG_DIR/pmd-ruleset.xml — replace with your config"
+fi
+
+# ── java-lint on PATH ─────────────────────────────────────────────────────────
+LOCAL_BIN="$HOME/.local/bin"
+mkdir -p "$LOCAL_BIN"
+symlink "$DOTFILES/java/bin/java-lint"       "$LOCAL_BIN/java-lint"
+symlink "$DOTFILES/java/bin/java-lint-setup" "$LOCAL_BIN/java-lint-setup"
+chmod +x "$DOTFILES/java/bin/java-lint" "$DOTFILES/java/bin/java-lint-setup"
+
+# ── global git hook ───────────────────────────────────────────────────────────
+symlink "$DOTFILES/java/hooks/pre-push" "$HOOKS_DIR/pre-push"
+chmod +x "$DOTFILES/java/hooks/pre-push"
+
+# Point git to the global hooks dir (if not already set)
+current_hooks=$(git config --global core.hooksPath 2>/dev/null || echo "")
+if [[ "$current_hooks" != "$HOOKS_DIR" ]]; then
+  git config --global core.hooksPath "$HOOKS_DIR"
+  success "Set git core.hooksPath to $HOOKS_DIR"
+fi
+
+echo ""
+success "java-lint is ready!"
+echo ""
+echo "  Manual usage:"
+echo "    java-lint              # changed files vs origin/main"
+echo "    java-lint --staged     # staged files only"
+echo "    java-lint --spotbugs   # also run SpotBugs (build first)"
+echo ""
+echo "  Auto-runs on git push for repos under /Users/radovan/Developer/work"
+echo "  Skip with: git push --no-verify"
+echo ""
+echo "  Drop your configs in:"
+echo "    $CONFIG_DIR/checkstyle.xml"
+echo "    $CONFIG_DIR/pmd-ruleset.xml"
