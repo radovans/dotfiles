@@ -9,7 +9,7 @@ TOOLS_DIR="$HOME/.local/share/java-tools"
 CONFIG_DIR="$HOME/.config/java-lint"
 HOOKS_DIR="$HOME/.config/git/hooks"
 
-CHECKSTYLE_VERSION="${CHECKSTYLE_VERSION:-10.21.4}"
+CHECKSTYLE_VERSION="${CHECKSTYLE_VERSION:-13.0.0}"
 CHECKSTYLE_JAR="$TOOLS_DIR/checkstyle.jar"
 CHECKSTYLE_URL="https://github.com/checkstyle/checkstyle/releases/download/checkstyle-${CHECKSTYLE_VERSION}/checkstyle-${CHECKSTYLE_VERSION}-all.jar"
 
@@ -21,7 +21,7 @@ SPOTBUGS_VERSION="${SPOTBUGS_VERSION:-4.9.3}"
 SPOTBUGS_DIR="$TOOLS_DIR/spotbugs"
 SPOTBUGS_URL="https://github.com/spotbugs/spotbugs/releases/download/${SPOTBUGS_VERSION}/spotbugs-${SPOTBUGS_VERSION}.tgz"
 
-mkdir -p "$TOOLS_DIR" "$CONFIG_DIR" "$HOOKS_DIR"
+mkdir -p "$TOOLS_DIR" "$HOOKS_DIR"
 
 # ── checkstyle ────────────────────────────────────────────────────────────────
 if [[ ! -f "$CHECKSTYLE_JAR" ]]; then
@@ -66,34 +66,8 @@ else
   success "SpotBugs already installed"
 fi
 
-# ── config placeholders ───────────────────────────────────────────────────────
-if [[ ! -f "$CONFIG_DIR/checkstyle.xml" ]]; then
-  cat > "$CONFIG_DIR/checkstyle.xml" <<'XML'
-<?xml version="1.0"?>
-<!DOCTYPE module PUBLIC
-  "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
-  "https://checkstyle.org/dtds/configuration_1_3.dtd">
-<!-- Drop your company's checkstyle config here -->
-<module name="Checker">
-</module>
-XML
-  warn "Created placeholder $CONFIG_DIR/checkstyle.xml — replace with your config"
-fi
-
-if [[ ! -f "$CONFIG_DIR/pmd-ruleset.xml" ]]; then
-  cat > "$CONFIG_DIR/pmd-ruleset.xml" <<'XML'
-<?xml version="1.0"?>
-<ruleset name="Custom Rules"
-  xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
-  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-  xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0
-                      https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
-  <description>Drop your company's PMD ruleset here</description>
-  <!-- Example: <rule ref="category/java/bestpractices.xml"/> -->
-</ruleset>
-XML
-  warn "Created placeholder $CONFIG_DIR/pmd-ruleset.xml — replace with your config"
-fi
+# ── config dir (symlinked from dotfiles so configs are committable) ───────────
+symlink "$DOTFILES/java/config" "$CONFIG_DIR"
 
 # ── java-lint on PATH ─────────────────────────────────────────────────────────
 LOCAL_BIN="$HOME/.local/bin"
@@ -124,6 +98,6 @@ echo ""
 echo "  Auto-runs on git push for repos under /Users/radovan/Developer/work"
 echo "  Skip with: git push --no-verify"
 echo ""
-echo "  Drop your configs in:"
-echo "    $CONFIG_DIR/checkstyle.xml"
-echo "    $CONFIG_DIR/pmd-ruleset.xml"
+echo "  Configs (edit and commit in dotfiles):"
+echo "    $DOTFILES/java/config/checkstyle.xml"
+echo "    $DOTFILES/java/config/pmd-ruleset.xml"
