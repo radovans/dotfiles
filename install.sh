@@ -25,6 +25,7 @@ STEPS=(
     "Node:node.sh"
     "Directory structure:dirs.sh"
     "Environment:env.sh"
+    "Work scripts:work.sh"
 )
 TOTAL="${#STEPS[@]}"
 

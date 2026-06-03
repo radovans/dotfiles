@@ -6,6 +6,7 @@ Brewfile.lock.json
 
 # Secrets — never commit these
 .env
+work/config.yml
 *.env.local
 *.pem
 *.key

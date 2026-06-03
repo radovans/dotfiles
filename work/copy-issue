@@ -1,0 +1,255 @@
+#!/usr/bin/env bash
+# Download a Jira issue as a markdown file into the configured issues folder.
+# Requirements: curl and python3 — both built into macOS, nothing to install.
+#
+# Usage:
+#   copy-issue PTM-1305
+#   copy-issue PTM-1305 --comments
+
+set -euo pipefail
+
+BLUE='\033[0;34m'
+CYAN='\033[0;36m'
+NC='\033[0m'
+
+show_help() {
+    echo -e "${BLUE}╔══════════════════════════════════════════════╗${NC}"
+    echo -e "${BLUE}║               copy-issue                     ║${NC}"
+    echo -e "${BLUE}╚══════════════════════════════════════════════╝${NC}"
+    echo ""
+    echo "  Download a Jira issue as a markdown file into"
+    echo "  the configured issues folder."
+    echo ""
+    echo -e "${CYAN}USAGE:${NC}"
+    echo "  copy-issue <ticket>              Download issue"
+    echo "  copy-issue <ticket> --comments   Include comments"
+    echo "  copy-issue --help                Show this help"
+    echo ""
+    echo -e "${CYAN}OPTIONS:${NC}"
+    echo "  -c, --comments    Include all comments in the output"
+    echo "  -h, --help        Show this help"
+    echo ""
+    echo -e "${CYAN}EXAMPLES:${NC}"
+    echo "  copy-issue PTM-1305"
+    echo "  copy-issue PTM-1305 --comments"
+    echo ""
+}
+
+case "${1:-}" in
+    -h|--help|help) show_help; exit 0 ;;
+esac
+
+# Resolve symlinks so config is found relative to the real script location
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do SOURCE="$(readlink "$SOURCE")"; done
+SCRIPT_DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+CONFIG="$SCRIPT_DIR/config.yml"
+
+if [[ ! -f "$CONFIG" ]]; then
+    echo "Config file not found: $CONFIG"
+    echo "Copy $SCRIPT_DIR/config.template.yml to $SCRIPT_DIR/config.yml and fill in your values."
+    exit 1
+fi
+
+cfg_get() {
+    awk "/^$1:/{f=1} f && /^  $2:/{gsub(/^  $2:[[:space:]]*/,\"\"); gsub(/\"/,\"\"); print; exit}" "$CONFIG"
+}
+
+cfg_top() {
+    grep "^$1:" "$CONFIG" | sed 's/^[^:]*:[[:space:]]*//' | tr -d '"'
+}
+
+JIRA_URL=$(cfg_get jira url)
+JIRA_EMAIL=$(cfg_get jira email)
+JIRA_TOKEN=$(cfg_get jira api_token)
+ISSUES_FOLDER=$(cfg_top issues_folder)
+
+if [[ -z "$JIRA_URL" || -z "$JIRA_EMAIL" || -z "$JIRA_TOKEN" ]]; then
+    echo "Missing jira config values in config.yml"
+    exit 1
+fi
+
+if [[ -z "$ISSUES_FOLDER" ]]; then
+    echo "Missing issues_folder in config.yml"
+    exit 1
+fi
+
+TICKET=""
+WITH_COMMENTS="false"
+
+for arg in "$@"; do
+    case "$arg" in
+        --comments|-c) WITH_COMMENTS="true" ;;
+        *) TICKET="$(echo "$arg" | tr '[:lower:]' '[:upper:]')" ;;
+    esac
+done
+
+if [[ -z "$TICKET" ]]; then
+    show_help; exit 1
+fi
+
+# Expand ~ in path
+ISSUES_FOLDER="${ISSUES_FOLDER/#\~/$HOME}"
+mkdir -p "$ISSUES_FOLDER"
+
+JIRA_URL="$JIRA_URL" JIRA_EMAIL="$JIRA_EMAIL" JIRA_TOKEN="$JIRA_TOKEN" \
+TICKET="$TICKET" ISSUES_FOLDER="$ISSUES_FOLDER" WITH_COMMENTS="$WITH_COMMENTS" \
+python3 << 'PYEOF'
+import os, sys, json, base64, re
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+from datetime import datetime
+from pathlib import Path
+
+ticket        = os.environ["TICKET"]
+jira_url      = os.environ["JIRA_URL"].rstrip("/")
+issues_folder = Path(os.environ["ISSUES_FOLDER"])
+with_comments = os.environ.get("WITH_COMMENTS", "false") == "true"
+
+creds   = base64.b64encode(f"{os.environ['JIRA_EMAIL']}:{os.environ['JIRA_TOKEN']}".encode()).decode()
+headers = {"Authorization": f"Basic {creds}", "Accept": "application/json"}
+
+def api_get(url):
+    req = Request(url, headers=headers)
+    try:
+        with urlopen(req, timeout=15) as resp:
+            return json.loads(resp.read())
+    except HTTPError as e:
+        body = e.read().decode(errors="replace")
+        if e.code == 404:
+            print(f"Ticket '{ticket}' not found.")
+        elif e.code == 401:
+            print("Authentication failed. Check your email and API token.")
+        else:
+            print(f"Jira API error {e.code}: {body}")
+        sys.exit(1)
+    except URLError as e:
+        print(f"Connection failed: {e.reason}")
+        sys.exit(1)
+
+# ── Fetch issue ───────────────────────────────────────────────────────────
+issue = api_get(f"{jira_url}/rest/api/3/issue/{ticket}?expand=renderedFields")
+fields = issue["fields"]
+
+summary     = fields.get("summary", "")
+status      = (fields.get("status") or {}).get("name", "—")
+priority    = (fields.get("priority") or {}).get("name", "—")
+assignee    = (fields.get("assignee") or {}).get("displayName", "Unassigned")
+reporter    = (fields.get("reporter") or {}).get("displayName", "—")
+issue_type  = (fields.get("issuetype") or {}).get("name", "—")
+created     = fields.get("created", "")
+updated     = fields.get("updated", "")
+labels      = fields.get("labels") or []
+fix_version = [v["name"] for v in (fields.get("fixVersions") or [])]
+components  = [c["name"] for c in (fields.get("components") or [])]
+commit_key  = fields.get("customfield_10577")
+url         = f"{jira_url}/browse/{ticket}"
+
+def fmt_date(iso):
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone().strftime("%Y-%m-%d %H:%M")
+    except Exception:
+        return iso[:16]
+
+# ── Convert ADF description to markdown ──────────────────────────────────
+def adf_to_md(node, depth=0):
+    """Recursively convert Atlassian Document Format to markdown."""
+    if not node:
+        return ""
+    t = node.get("type", "")
+    content = node.get("content", [])
+    text = node.get("text", "")
+    attrs = node.get("attrs", {})
+
+    if t == "text":
+        marks = {m["type"] for m in node.get("marks", [])}
+        s = text
+        if "strong" in marks:   s = f"**{s}**"
+        if "em" in marks:       s = f"_{s}_"
+        if "code" in marks:     s = f"`{s}`"
+        if "strike" in marks:   s = f"~~{s}~~"
+        link_mark = next((m for m in node.get("marks", []) if m["type"] == "link"), None)
+        if link_mark:
+            href = link_mark.get("attrs", {}).get("href", "")
+            s = f"[{s}]({href})"
+        return s
+
+    if t == "hardBreak":    return "\n"
+    if t == "rule":         return "\n---\n"
+    if t == "inlineCard":   return attrs.get("url", "")
+
+    children = "".join(adf_to_md(c, depth) for c in content)
+
+    if t == "doc":          return children
+    if t == "paragraph":    return children + "\n\n"
+    if t == "heading":
+        level = attrs.get("level", 1)
+        return f"{'#' * level} {children}\n\n"
+    if t == "bulletList":   return children
+    if t == "orderedList":  return children
+    if t == "listItem":     return f"{'  ' * depth}- {children.strip()}\n"
+    if t == "blockquote":   return "\n".join(f"> {l}" for l in children.splitlines()) + "\n\n"
+    if t == "codeBlock":
+        lang = attrs.get("language", "")
+        return f"```{lang}\n{children}\n```\n\n"
+    if t == "panel":        return f"> {children.strip()}\n\n"
+    if t == "table":        return children + "\n"
+    if t == "tableRow":     return "| " + " | ".join(adf_to_md(c, depth) for c in content) + " |\n"
+    if t == "tableCell" or t == "tableHeader":
+        inner = "".join(adf_to_md(c, depth) for c in content).strip()
+        return inner
+    if t == "expand":
+        title = attrs.get("title", "")
+        return f"**{title}**\n{children}\n"
+    if t == "mention":      return f"@{attrs.get('text', attrs.get('id', ''))}"
+    if t == "emoji":        return attrs.get("text", attrs.get("shortName", ""))
+
+    return children
+
+desc_raw = fields.get("description")
+description_md = adf_to_md(desc_raw).strip() if desc_raw else "_No description._"
+
+# ── Build markdown ────────────────────────────────────────────────────────
+lines = [
+    f"# {ticket}: {summary}",
+    "",
+    f"**URL:** {url}  ",
+    f"**Type:** {issue_type}  ",
+    f"**Status:** {status}  ",
+    f"**Priority:** {priority}  ",
+    f"**Assignee:** {assignee}  ",
+    f"**Reporter:** {reporter}  ",
+    f"**Created:** {fmt_date(created)}  ",
+    f"**Updated:** {fmt_date(updated)}  ",
+]
+if labels:
+    lines.append(f"**Labels:** {', '.join(labels)}  ")
+if components:
+    lines.append(f"**Components:** {', '.join(components)}  ")
+if fix_version:
+    lines.append(f"**Fix Version:** {', '.join(fix_version)}  ")
+if commit_key:
+    lines.append(f"**Commit key:** {commit_key}  ")
+
+lines += ["", "---", "", "## Description", "", description_md, ""]
+
+# ── Comments ──────────────────────────────────────────────────────────────
+if with_comments:
+    raw_comments = (fields.get("comment") or {}).get("comments") or []
+    if raw_comments:
+        lines += ["---", "", "## Comments", ""]
+        for c in raw_comments:
+            author = (c.get("author") or {}).get("displayName", "—")
+            date   = fmt_date(c.get("created", ""))
+            body   = adf_to_md(c.get("body")).strip() if c.get("body") else "_empty_"
+            lines += [f"### {author} — {date}", "", body, ""]
+
+# ── Write file ────────────────────────────────────────────────────────────
+issue_dir = issues_folder / ticket
+issue_dir.mkdir(parents=True, exist_ok=True)
+filename = issue_dir / f"{ticket}.md"
+filename.write_text("\n".join(lines), encoding="utf-8")
+
+print(f"\n✓ Saved {ticket} → {filename}")
+print(f"  {summary}\n")
+PYEOF

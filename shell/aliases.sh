@@ -39,3 +39,23 @@ alias emptytrash="sudo rm -rfv /Volumes/*/.Trashes; sudo rm -rfv ~/.Trash; sudo 
 
 # Print each PATH entry on a separate line
 alias path='echo -e ${PATH//:/\\n}'
+
+# ── Scripts ───────────────────────────────────────────────────────────────────
+scripts() {
+  local bin="$HOME/.local/bin"
+  local name desc
+  printf "\nScripts in ~/.local/bin:\n\n"
+  for f in "$bin"/*; do
+    [[ -f "$f" && -x "$f" ]] || continue
+    head -1 "$f" | grep -q '^#!' || continue  # skip non-scripts
+    name="$(basename "$f")"
+    desc=""
+    if head -1 "$f" | grep -q 'python'; then
+      desc="$(grep -m1 '^"""' "$f" | tr -d '\"')"
+    fi
+    [[ -z "$desc" ]] && desc="$(sed -n '2p' "$f" | grep '—' | sed 's/^#[[:space:]]*//' | sed 's/.*—[[:space:]]*//')"
+    [[ -z "$desc" ]] && desc="$(grep -m1 '^#[^!]' "$f" | sed 's/^#[[:space:]]*//')"
+    printf "  %-24s %s\n" "$name" "$desc"
+  done
+  printf "\n"
+}

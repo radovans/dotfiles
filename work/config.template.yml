@@ -1,0 +1,24 @@
+# Work scripts config — copy this file to config.yml and fill in your values.
+# config.yml is gitignored and should never be committed.
+
+jira:
+  url: https://your-org.atlassian.net
+  # Generate a token at: https://id.atlassian.com/manage-profile/security/api-tokens
+  email: your-email@company.com
+  api_token: YOUR_JIRA_API_TOKEN
+
+issues_folder: ~/path/to/your/issues/folder
+
+tempo:
+  # Generate a token at: https://your-org.atlassian.net/plugins/servlet/ac/io.tempo.jira/tempo-app#!/configuration/api-integration
+  token: YOUR_TEMPO_TOKEN
+
+azure:
+  organization: your-org
+  # Generate a token at: https://dev.azure.com/your-org/_usersSettings/tokens
+  # Required scopes: Code (Read), User Profile (Read)
+  personal_access_token: YOUR_AZURE_PAT
+
+calendar:
+  # Get your ICS link at: https://outlook.cloud.microsoft/mail/options/calendar/SharedCalendars
+  ics_url: YOUR_OUTLOOK_ICS_URL
