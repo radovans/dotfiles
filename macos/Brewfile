@@ -1,8 +1,8 @@
 # Brewfile — run `brew bundle` to install everything
 
 # ── Taps ──────────────────────────────────────────────────────────────────────
-tap "productdevbook/tap"
-tap "tldev/tap"
+tap "productdevbook/tap"   # portkiller
+tap "supabase/tap"         # supabase CLI
 
 # ── CLI tools ─────────────────────────────────────────────────────────────────
 # newer bash (macOS ships with bash 3)
@@ -20,6 +20,8 @@ brew "ast-grep"
 brew "gh"
 # Fly.io CLI
 brew "flyctl"
+# Supabase CLI
+brew "supabase/tap/supabase"
 
 # ── Shell enhancements ────────────────────────────────────────────────────────
 brew "zsh-autosuggestions"
@@ -29,6 +31,7 @@ brew "zsh-syntax-highlighting"
 # ── Java / JVM tooling ────────────────────────────────────────────────────────
 brew "gradle"
 brew "maven"
+brew "pmd"
 
 # ── Node ──────────────────────────────────────────────────────────────────────
 brew "nvm"
@@ -52,6 +55,8 @@ cask "1password-cli"
 cask "alt-tab"
 # menu bar organiser
 cask "bartender"
+# system monitoring
+cask "istat-menus"
 # hold ⌘ to see shortcuts
 cask "cheatsheet"
 # screenshot tool
@@ -62,7 +67,8 @@ cask "flux-app"
 cask "scroll-reverser"
 
 # ── IDEs & editors ────────────────────────────────────────────────────────────
-cask "cursor"
+# Cursor IDE (Homebrew cask renamed from "cursor")
+cask "grok-build-app"
 cask "visual-studio-code"
 cask "sublime-text"
 cask "jetbrains-toolbox"
@@ -76,9 +82,9 @@ cask "postman"
 cask "mockoon"
 
 # ── JDKs ──────────────────────────────────────────────────────────────────────
-# latest LTS
-cask "temurin"
+# current LTS (also set as JAVA_VERSION in config.sh)
 cask "temurin@25"
+# previous LTS
 cask "temurin@21"
 cask "temurin@17"
 
@@ -101,6 +107,7 @@ cask "microsoft-auto-update"
 cask "spotify"
 cask "vlc"
 cask "obs"
+cask "rekordbox"
 
 # ── Utilities ─────────────────────────────────────────────────────────────────
 # kill processes on a port from the menu bar

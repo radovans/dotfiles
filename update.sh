@@ -25,7 +25,9 @@ show_help() {
     echo "  6. Re-applies Claude settings symlink"
     echo "  7. Re-applies Cursor settings symlinks"
     echo "  8. Re-applies IntelliJ IDEA settings"
-    echo "  9. Runs brew bundle + upgrade + cleanup"
+    echo "  9. Runs brew bundle + upgrade + cleanup (incl. JDKs)"
+    echo " 10. Ensures Node matches NODE_VERSION in config.sh"
+    echo " 11. Verifies Java matches JAVA_VERSION in config.sh"
     echo ""
 }
 
@@ -74,7 +76,7 @@ echo -e "${CYAN}━━━ IntelliJ IDEA ━━━━━━━━━━━━━�
 bash "$DOTFILES/scripts/idea.sh"
 echo ""
 
-# Update Homebrew packages
+# Homebrew first — installs nvm, Temurin JDKs, and the rest of the Brewfile
 echo -e "${CYAN}━━━ Homebrew ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 info "Updating Homebrew..."
 brew update --quiet
@@ -82,6 +84,20 @@ brew bundle --file="$DOTFILES/macos/Brewfile"
 brew upgrade
 brew cleanup
 success "Homebrew up to date"
+echo ""
+
+# Node via nvm (NODE_VERSION from config.sh) — needs nvm from Brewfile
+echo -e "${CYAN}━━━ Node ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+bash "$DOTFILES/scripts/node.sh"
+echo ""
+
+# Confirm configured Java LTS is on the machine (installed via Brewfile)
+echo -e "${CYAN}━━━ Java ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+if JAVA_HOME_PATH="$(/usr/libexec/java_home -v "$JAVA_VERSION" 2>/dev/null)"; then
+    success "Java $JAVA_VERSION available at $JAVA_HOME_PATH"
+else
+    warn "Java $JAVA_VERSION not found — check Brewfile has temurin@$JAVA_VERSION"
+fi
 echo ""
 
 echo -e "${GREEN}╔══════════════════════════════════════════════╗${NC}"

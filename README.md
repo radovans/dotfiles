@@ -14,6 +14,8 @@ Personal Mac setup — everything needed to rebuild from scratch on a new machin
 | `apps/idea/` | IntelliJ IDEA file templates and live templates |
 | `scripts/` | Individual install steps |
 | `tools/` | Custom programs |
+| `work/` | Work helpers (e.g. copy-issue) |
+| `java/` | Local Java lint tooling (Checkstyle, PMD) |
 
 ## Configuration
 
@@ -23,8 +25,8 @@ Before running, review `config.sh` — single place to change:
 |----------|-------------|
 | `COMPUTER_NAME` | Machine hostname |
 | `ZSH_THEME` | Oh My Zsh theme |
-| `JAVA_VERSION` | Active Java version |
-| `NODE_VERSION` | Node version installed via nvm |
+| `JAVA_VERSION` | Active Java version (current LTS: 25) |
+| `NODE_VERSION` | Node version installed via nvm (current LTS) |
 | `MARKETPLACE_REPO` | Claude skills marketplace repo |
 
 ## Fresh Mac setup
@@ -55,12 +57,14 @@ cd ~/Developer/personal/repo/dotfiles
 | 6 | `git` | Git config + global gitignore |
 | 7 | `marketplace` | Claude skills marketplace |
 | 8 | `claude` | Claude Code settings + MCP servers |
-| 9 | `cursor` | Cursor MCP servers symlink |
+| 9 | `cursor` | Cursor / Grok Build MCP servers symlink |
 | 10 | `idea` | IntelliJ IDEA settings + plugins |
-| 11 | `macos` | macOS system defaults |
-| 12 | `node` | Node via nvm |
-| 13 | `dirs` | `~/Developer` folder structure |
-| 14 | `env` | `.env` file check |
+| 11 | `java` | Java lint tools (`java-lint`) |
+| 12 | `macos` | macOS system defaults |
+| 13 | `node` | Node via nvm |
+| 14 | `dirs` | `~/Developer` folder structure |
+| 15 | `env` | `.env` file check |
+| 16 | `work` | Work scripts |
 
 ## Keeping up to date
 
@@ -107,6 +111,8 @@ dotfiles/
 │   ├── ai/                # Shared MCP config (Claude, Cursor)
 │   ├── claude/            # Claude Code settings + statusline
 │   └── idea/              # IntelliJ IDEA settings
+├── java/                  # Checkstyle / PMD lint tooling
+├── work/                  # Work helpers
 ├── scripts/
 └── tools/
 ```
